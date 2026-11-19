@@ -17,22 +17,27 @@ Pair = namedtuple("Pair", ["index1", "index2", "coordinate"])
 
 def calculate_hamming_distance(index_combination):
     """Find the Hamming distance btw. 2 strings. Substitutions only.
-    
+
     ORIGINALLY FROM http://en.wikipedia.org/wiki/Hamming_distance
-    
+
     """
     i1, i2 = index_combination
     assert len(i1) == len(i2)
     return sum([ch1 != ch2 for ch1, ch2 in zip(i1.upper(), i2.upper())])
 
+
 def check_min_hamming_distance(indices, min_hamming_distance):
-    return len(
+    return (
+        len(
             list(
-                filter(lambda x: x < min_hamming_distance, 
-                        map(calculate_hamming_distance, itertools.combinations(indices, 2))
+                filter(
+                    lambda x: x < min_hamming_distance,
+                    map(calculate_hamming_distance, itertools.combinations(indices, 2)),
                 )
-                )
-                ) == 0
+            )
+        )
+        == 0
+    )
 
 
 class IndexRegistry:
@@ -241,7 +246,15 @@ class IndexGenerator:
     MAX_ATTEMPTS = 10000
     MAX_RANDOM_SAMPLES = 5
 
-    def __init__(self, library_ids, sample_ids, start_coord, direction, sequencer_chemistry, min_hamming_distance):
+    def __init__(
+        self,
+        library_ids,
+        sample_ids,
+        start_coord,
+        direction,
+        sequencer_chemistry,
+        min_hamming_distance,
+    ):
         self._result = []
 
         self.libraries = (
@@ -343,12 +356,12 @@ class IndexGenerator:
         return index_types
 
     def _colour_activation(self, indices, depths):
-
         barcode_length = len(indices[0])
 
         # Get list of index bases at each position
-        bases_in_position = ["".join(b[i] for b in indices)
-                             for i in range(barcode_length)]
+        bases_in_position = [
+            "".join(b[i] for b in indices) for i in range(barcode_length)
+        ]
 
         # Loop through all bases at an index position and calculate
         # whether both red and green lasers are activated, and what
@@ -357,37 +370,39 @@ class IndexGenerator:
         total_depth = sum(depths)
 
         for bases in bases_in_position:
-
             # Get % activation for each colour
             green, red, black = 0, 0, 0
 
             for b, d in zip(bases, depths):
-
-                if b in self.sequencer_chemistry['green']:
+                if b in self.sequencer_chemistry["green"]:
                     green += d
-                if b in self.sequencer_chemistry['red']:
+                if b in self.sequencer_chemistry["red"]:
                     red += d
-                if b in self.sequencer_chemistry['black']:
+                if b in self.sequencer_chemistry["black"]:
                     black += d
 
             green = green / total_depth * 100
             red = red / total_depth * 100
             black = black / total_depth * 100
 
-            if (green == 0 or red == 0) or \
-               (green < 20 and red > 80) or \
-               (red < 20 and green > 80) or \
-               (black > 80):
+            if (
+                (green == 0 or red == 0)
+                or (green < 20 and red > 80)
+                or (red < 20 and green > 80)
+                or (black > 80)
+            ):
                 return False
 
         return True
 
     def generate(self):
         """Main method that generates indices."""
+
+        # If there are already libraries in the result, add them to the result directly
         if self.num_libraries > 0:
             self.add_objects_to_result_directly(self.libraries, True)
 
-        # If a single sample was selected, then add it directly to the result
+        # If a single sample was selected, add it directly to the result and return
         if not any(self._result) and self.num_samples == 1:
             index_i7, index_i5 = self.find_random(self.samples[0])
             self._result.append(
@@ -398,26 +413,31 @@ class IndexGenerator:
         already_processed_samples = []
         normal_samples = []
 
+        # Get samples that have already been processed and are now libraries (L in the 3rd position of the barcode)
         for sample_obj in self.samples:
             if sample_obj.barcode[2] == "L":
+                # PROCESSED SAMPLES are like libraries
                 already_processed_samples.append(sample_obj)
             else:
+                # Normal SAMPLES
                 normal_samples.append(sample_obj)
 
         self.samples = normal_samples
 
+        # If there are already PROCESSED SAMPLES (libraries), add them to the result
         if len(already_processed_samples) > 0:
             self.add_objects_to_result_directly(already_processed_samples, False)
             if len(normal_samples) == 0:
                 return self.result
 
+        # Extract sequencing depths from SAMPLES
         depths = [x.sequencing_depth for x in self.samples]
         init_index_pairs, init_indices_i7, init_indices_i5 = [], [], []
 
+        # If there are already LIBRARIES/SAMPLES in the result, extract their indices and sequencing depths
         if any(self._result):
             depths = [x["sequencing_depth"] for x in self._result] + depths
 
-            # If there are libraries or samples in the result, extract their indices
             for item in self._result:
                 init_index_pairs.append((item["index_i7"], item["index_i5"]))
                 init_indices_i7.append(item["index_i7"])
@@ -493,14 +513,26 @@ class IndexGenerator:
             all_pairs_unique = len(all_pairs) == len(set(all_pairs))
             # Check if single mode for either i7 or i5, i.e. list of empty strings
 
-            min_hamming_distance_i5 = check_min_hamming_distance(set(i7_extracted), self.min_hamming_distance) if not all('' == s for s in i7_extracted) else True
-            min_hamming_distance_i7 = check_min_hamming_distance(set(i5_extracted), self.min_hamming_distance) if not all('' == s for s in i5_extracted) else True
+            min_hamming_distance_i5 = (
+                check_min_hamming_distance(set(i7_extracted), self.min_hamming_distance)
+                if not all("" == s for s in i7_extracted)
+                else True
+            )
+            min_hamming_distance_i7 = (
+                check_min_hamming_distance(set(i5_extracted), self.min_hamming_distance)
+                if not all("" == s for s in i5_extracted)
+                else True
+            )
 
+            # If the sequencer chemistry is not 0 (= no chemistry), check if both lasers are activated for i7 and i5
             if all_pairs_unique and min_hamming_distance_i5 and min_hamming_distance_i7:
-
-                if self.sequencer_chemistry['sequencerChemistry'] != 0:
-                    laser_activation_i5 = self._colour_activation(i7_extracted, unsorted_depths)
-                    laser_activation_i7 = self._colour_activation(i5_extracted, unsorted_depths)
+                if self.sequencer_chemistry["sequencerChemistry"] != 0:
+                    laser_activation_i5 = self._colour_activation(
+                        i7_extracted, unsorted_depths
+                    )
+                    laser_activation_i7 = self._colour_activation(
+                        i5_extracted, unsorted_depths
+                    )
 
                     if laser_activation_i5 and laser_activation_i7:
                         is_ok = True
@@ -510,6 +542,11 @@ class IndexGenerator:
             attempt += 1
 
         if not is_ok:
+            if self.sequencer_chemistry["sequencerChemistry"] != 0:
+                raise ValueError(
+                    "Failed to generate indices because of colour activation constraints."
+                    "<br><br>You can try again with a different chemistry."
+                )
             raise ValueError("Failed to generate indices.")
 
         # Skip indices which are already in the result
