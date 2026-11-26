@@ -306,3 +306,12 @@ class SampleSheetSchemaAdmin(admin.ModelAdmin):
     @admin.action(description="Mark as non-archived")
     def mark_as_non_archived(self, request, queryset):
         queryset.update(archived=False)
+
+    def get_model_perms(self, request):
+        """
+        Return empty perms dict to hide the model from the admin index.
+        """
+        if not request.user.is_superuser:
+            return {}
+
+        return super().get_model_perms(request)
